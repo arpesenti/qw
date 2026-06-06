@@ -2,6 +2,8 @@ import os
 import torch
 import instanttensor as it
 from typing import Optional, Literal
+from cache import HybridCache
+from huggingface_hub import hf_hub_download
 
 class QwEngine:
     """
@@ -23,8 +25,12 @@ class QwEngine:
         self.enable_mtp = enable_mtp
         
         # Engine State
-        self.cache_manager = None  # Holds both DeltaNet states and Paged KV cache
+        self.cache_manager = HybridCache(
+            kv_cache_dtype=self.kv_cache_dtype,
+            max_context_length=self.max_context_length
+        )
         self.weights = {}
+        self._load_hf_kernels()
         
     def load(self):
         """
@@ -90,10 +96,73 @@ class QwEngine:
         """
         pass
 
-    def decode(self):
+    def _load_hf_kernels(self):
+        """
+        Phase 2: Automatically pulls our pre-compiled SM12x .so kernels from the HF Hub.
+        """
+        print("Loading compiled C++ kernels from HF Hub...")
+        # Example of how we will load the binaries you are currently compiling:
+        # b12x_lib_path = hf_hub_download(repo_id="armando/qw-sm120-kernels", filename="b12x.so")
+        # torch.classes.load_library(b12x_lib_path)
+        pass
+
+    def decode(self, input_ids: torch.Tensor, batch_idx: int):
         """
         Executes the continuous-batching token-by-token decode loop, 
         including the MTP speculative verification pass.
         """
-        pass
+        # --- HYBRID TOPOLOGY LOOP ---
+        # 16 blocks of [3x DeltaNet -> 1x Softmax Attention]
+        x = input_ids # Placeholder for embedding
+        
+        layer_idx = 0
+        for block in range(16):
+            # 3 Layers of Gated DeltaNet
+            for _ in range(3):
+                # 1. NVFP4 GEMM via b12x
+                # qkv = torch.ops.b12x.gemm(x, self.weights[f"layer_{layer_idx}_qkv"])
+                # 2. Linear Attention via FlashQLA
+                # x, state = torch.ops.flashqla.forward(qkv, self.cache_manager.deltanet_states[...])
+                layer_idx += 1
+            
+            # 1 Layer of Gated Attention
+            # 1. NVFP4 GEMM via b12x
+            # qkv = torch.ops.b12x.gemm(x, self.weights[f"layer_{layer_idx}_qkv"])
+            # 2. Softmax Attention via HKUSTDial
+            # x = torch.ops.flash_sparse_attention.forward(qkv, self.cache_manager.k_cache[...])
+            layer_idx += 1
+            
+        # Final Norm and Base LM Head
+        # x = rmsnorm(x, self.weights["norm"])
+        # logits = torch.ops.b12x.gemm(x, self.weights["lm_head"])
+        # base_token = torch.argmax(logits, dim=-1)
+        
+        # --- MTP SPECULATIVE LOOP ---
+        if self.enable_mtp:
+            # Generate draft tokens using the specialized MTP heads
+            # For Qwen3.6, MTP typically drafts the next 2 to 4 tokens.
+            draft_tokens = []
+            draft_x = x.clone() # Base hidden state
+            
+            for mtp_head_idx in range(2): # Assuming a depth of 2 drafts
+                # 1. Project through MTP attention/MLP layers
+                # draft_qkv = torch.ops.b12x.gemm(draft_x, self.weights[f"mtp.layers.{mtp_head_idx}.qkv"])
+                
+                # 2. Project to vocabulary
+                # draft_logits = torch.ops.b12x.gemm(draft_x, self.weights[f"mtp.head_{mtp_head_idx}"])
+                # draft_token = torch.argmax(draft_logits, dim=-1)
+                # draft_tokens.append(draft_token)
+                
+                # 3. Embed the draft token for the next MTP layer
+                # next_embed = self.weights["embed"](draft_token)
+                # draft_x = draft_x + next_embed
+                pass
+                
+            # --- Verification Forward Pass ---
+            # Append the draft tokens to our sequence and run a single forward pass
+            # to verify if the main model's base head agrees with the MTP drafted tokens.
+            # verified_tokens = self._verify_draft(base_token, draft_tokens)
+            # return verified_tokens
+            
+        return x # Returns placeholder tensor until fully wired
 

@@ -25,7 +25,7 @@ To achieve maximum performance, the engine must intimately match the unique stru
 Because we are building a *minimal* engine, we will bypass heavy frameworks (like vLLM or HF Transformers) and build a lightweight Python frontend with a PyBind11/C++ backend, strictly launching necessary kernels.
 
 ### A. Memory Management
-- **Dual-State Cache Manager**: 
+- **HybridCache**: 
   - **DeltaNet State**: Pre-allocate contiguous chunks of memory for the linear attention states (fixed size per sequence, independent of context length).
   - **PagedAttention KV Cache**: For the 16 Gated Attention layers, implement a rigorous Paged KV memory allocator (allocating cache in fixed-size blocks). This is mandatory to prevent memory fragmentation and to enable Continuous Batching. To support the maximum 1M token context window, this cache will support **FP8 and NVFP4 quantization**, configured via a fixed setting at engine launch time.
 
@@ -60,7 +60,7 @@ Instead of forcing end-users to compile complex C++ code, we will distribute pre
 4. **Triton Fallbacks**: Write native Triton kernels for Fused RMSNorm + Scaling and RoPE.
 
 ### Phase 3: Engine Assembly & State Management
-1. Build the `DualCacheManager` (Linear State + Paged KV) with launch-time toggles for FP8/NVFP4 quantization.
+1. Build the `HybridCache` (Linear State + Paged KV) with launch-time toggles for FP8/NVFP4 quantization.
 2. Construct the layer loop: dispatching `b12x` GEMMs (branching between Dense and MoE APIs based on the loaded model), routing outputs to the DeltaNet kernel, and routing outputs to the Attention kernel on every 4th layer.
 3. Implement the decoding loop:
    - **Chunked Prefill**: Process long context prompts in chunks (e.g., 4096 tokens) to prevent activation memory blowup.
