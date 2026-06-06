@@ -30,3 +30,6 @@ checkpoints/
 
 # Logs
 *.log
+.coverage
+.gitignore
+kernels_build/*
