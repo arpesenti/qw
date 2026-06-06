@@ -1,0 +1,12 @@
+[project]
+name = "qw"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "huggingface-hub>=1.18.0",
+    "instanttensor>=0.1.9",
+    "safetensors>=0.7.0",
+    "torch>=2.12.0",
+]
