@@ -21,7 +21,7 @@ def test_engine_init_and_load(mock_exists, mock_safe_open):
     
     # Init engine and prevent true GPU allocation for tests without GPU
     with patch("qw.engine.HybridCache"):
-        engine = QwEngine("dummy_dir", gpu_memory_utilization=0.1)
+        engine = QwEngine("dummy_dir", gpu_memory_max_gb=80)
     
     assert "layer.weight" in engine.weights
     assert engine.weights["layer.weight"] == "t1"

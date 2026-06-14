@@ -22,7 +22,7 @@ We built a lightweight Python frontend with a PyBind11/C++ backend, strictly lau
 ### A. Memory Management [DONE]
 - **HybridCache (`src/qw/cache.py`)**: 
   - **DeltaNet State**: Pre-allocated contiguous chunks of memory for the linear attention states.
-  - **PagedAttention KV Cache**: Dynamic Paged KV memory allocator (allocating cache in fixed-size blocks). Uses `gpu_memory_utilization` to profile remaining VRAM and dynamically calculate `max_blocks` at runtime, identically to vLLM.
+   - **PagedAttention KV Cache**: Dynamic Paged KV memory allocator (allocating cache in fixed-size blocks). Uses `gpu_memory_max_gb` as the total GPU memory budget (weights + cache), with the cache size computed as the remainder after weights and states are allocated.
 
 ### B. Compute Operations [DONE]
 1. **Dense & MoE Projections**: Integrated `b12x` NVFP4 GEMM kernels.
@@ -48,7 +48,7 @@ We built a lightweight Python frontend with a PyBind11/C++ backend, strictly lau
 3. **[X]** Packaged and installed the wheels into the environment automatically.
 
 ### Phase 3: Engine Assembly & State Management [DONE]
-1. **[X]** Built the `HybridCache` (Linear State + Paged KV) with `gpu_memory_utilization`.
+1. **[X]** Built the `HybridCache` (Linear State + Paged KV) with GiB-based `gpu_memory_max_gb`.
 2. **[X]** Built the `QwTokenizer` wrapper (`src/qw/tokenizer.py`) utilizing fast HF tokenizers and chat templates.
 3. **[X]** Constructed the core `QwEngine` layer loop mapping `b12x` GEMMs to DeltaNet and Softmax Attention paths.
 4. **[X]** Built the `ContinuousBatchingScheduler` memory tracker and integrated it into the `QwEngine.generate()` loop.

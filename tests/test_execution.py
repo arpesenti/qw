@@ -1,19 +1,28 @@
 import pytest
 import torch
+from unittest.mock import patch
+from qw.cache import HybridCache
 from qw.engine import QwEngine
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="Requires GPU")
 def test_engine_execution_real_math_path():
     """
     Tests that the QwEngine decode loop safely executes when weights are loaded,
     ensuring that the _b12x_gemm wrapper and index types do not crash.
     """
-    engine = QwEngine(
-        model_dir="/tmp/mock",
-        kv_cache_dtype="nvfp4",
-        gpu_memory_utilization=0.8,
-        enable_mtp=True,
-        skip_weight_load=True,  # Avoid load() crashing on mock dir
+    with patch.object(HybridCache, '_allocate_deltanet_states'), \
+         patch.object(HybridCache, '_allocate_paged_kv_cache'):
+        engine = QwEngine(
+            model_dir="/tmp/mock",
+            kv_cache_dtype="nvfp4",
+            gpu_memory_max_gb=4,
+            enable_mtp=True,
+            skip_weight_load=True,  # Avoid load() crashing on mock dir
+        )
+    # Provide only what decode() actually needs — not the full 18 GB production state
+    engine.cache_manager.deltanet_states = torch.zeros(
+        (48, 1, 48, 128, 128), device="cuda", dtype=torch.float32
     )
 
     # Force the engine into real execution mode
@@ -45,7 +54,9 @@ def test_engine_execution_real_math_path():
             return {"packed": None, "shape": 10240} # Mock target dim
         elif name.endswith("out_proj"):
             return {"packed": None, "shape": 5120}
-        elif name.endswith("in_proj_b") or name.endswith("in_proj_a") or name.endswith("in_proj_z"):
+        elif name.endswith("in_proj_z"):
+            return {"packed": None, "shape": 6144}
+        elif name.endswith("in_proj_b") or name.endswith("in_proj_a"):
             return {"packed": None, "shape": 48}
         elif name.endswith("dt_bias") or name.endswith("A_log"):
             return torch.zeros((48,), device="cuda", dtype=torch.float16)
@@ -62,7 +73,6 @@ def test_engine_execution_real_math_path():
             return torch.randn(*x.shape[:-1], w["shape"], device=x.device, dtype=x.dtype)
         return x
 
-    from unittest.mock import patch
     try:
         with patch.object(engine, '_get_w', side_effect=mock_get_w), \
              patch.object(engine, '_b12x_gemm', side_effect=mock_b12x):

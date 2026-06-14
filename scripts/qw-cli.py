@@ -34,7 +34,7 @@ def main():
         help="KV cache dtype",
     )
     parser.add_argument(
-        "--gpu-util", type=float, default=0.8, help="GPU memory utilization"
+        "--gpu-memory-gb", type=float, default=80, help="Total GPU memory budget for weights + cache (GiB)"
     )
     parser.add_argument(
         "--skip-weights",
@@ -49,7 +49,7 @@ def main():
     engine = QwEngine(
         model_dir=args.model,
         kv_cache_dtype=args.kv_dtype,
-        gpu_memory_utilization=args.gpu_util,
+        gpu_memory_max_gb=args.gpu_memory_gb,
         enable_mtp=True,
         skip_weight_load=args.skip_weights,
     )

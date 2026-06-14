@@ -33,13 +33,13 @@ class QwEngine:
         self,
         model_dir: str,
         kv_cache_dtype: Literal["fp8", "nvfp4"] = "nvfp4",
-        gpu_memory_utilization: float = 0.8,
+        gpu_memory_max_gb: float = 80,
         enable_mtp: bool = True,
         skip_weight_load: bool = False,
     ):
         self.model_dir = model_dir
         self.kv_cache_dtype = kv_cache_dtype
-        self.gpu_memory_utilization = gpu_memory_utilization
+        self.gpu_memory_max_gb = gpu_memory_max_gb
         self.enable_mtp = enable_mtp
 
         self.weights = {}
@@ -50,7 +50,7 @@ class QwEngine:
         self.cache_manager = HybridCache(
             num_heads=48,
             kv_cache_dtype=self.kv_cache_dtype,
-            gpu_memory_utilization=self.gpu_memory_utilization,
+            gpu_memory_max_gb=self.gpu_memory_max_gb,
         )
 
         self.scheduler = ContinuousBatchingScheduler(

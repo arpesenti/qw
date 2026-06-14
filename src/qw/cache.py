@@ -18,7 +18,7 @@ class HybridCache:
         max_batch_size: int = 128,
         kv_cache_dtype: Literal["fp8", "nvfp4"] = "nvfp4",
         block_size: int = 16,
-        gpu_memory_utilization: float = 0.8,
+        gpu_memory_max_gb: float = 80,
     ):
         self.num_layers = num_layers
         self.num_attention_layers = num_attention_layers
@@ -29,7 +29,7 @@ class HybridCache:
         self.max_batch_size = max_batch_size
         self.block_size = block_size
         self.kv_cache_dtype = kv_cache_dtype
-        self.gpu_memory_utilization = gpu_memory_utilization
+        self.gpu_memory_max_gb = gpu_memory_max_gb
 
         self._allocate_deltanet_states()  # Allocate the fixed static states first
         self.max_blocks = self._calculate_max_blocks()
@@ -38,25 +38,34 @@ class HybridCache:
     def _calculate_max_blocks(self) -> int:
         """Dynamically calculates available KV cache blocks based on remaining VRAM."""
         free_memory, total_memory = torch.cuda.mem_get_info(0)
-        
-        # How much PyTorch has currently allocated for this process
+
+        # How much PyTorch has currently allocated for this process (weights + deltanet states)
         allocated = torch.cuda.memory_allocated(0)
-        
+
         # PyTorch caching allocator might hold reserved memory not in 'allocated'
         reserved = torch.cuda.memory_reserved(0)
-        
+
         # The true free memory currently available to this process without expanding beyond current limits
         actual_free = free_memory + (reserved - allocated)
-        
-        # We need to leave a margin of total_memory * (1 - utilization) free
-        # for activations during the forward pass and other memory overhead
-        margin = int(total_memory * (1.0 - self.gpu_memory_utilization))
-        
-        remaining_for_kv = actual_free - margin
 
-        if remaining_for_kv <= 0:
+        # GPU memory budget for weights + cache combined
+        budget_bytes = int(self.gpu_memory_max_gb * 1024**3)
+
+        # What's left for KV cache within budget after weights and deltanet states
+        max_for_cache = budget_bytes - allocated
+
+        if max_for_cache <= 0:
             raise ValueError(
-                "Not enough GPU memory for KV cache. Decrease gpu_memory_utilization or use smaller batch/model."
+                f"gpu_memory_max_gb ({self.gpu_memory_max_gb} GiB) is too low — "
+                f"already allocated {allocated / 1024**3:.1f} GiB for weights and states."
+            )
+
+        # Don't exceed what's physically free
+        remaining_for_kv = min(actual_free, max_for_cache)
+
+        if remaining_for_kv < self.block_size:
+            raise ValueError(
+                "Not enough free GPU memory for even one KV cache block."
             )
 
         alloc_dim = (
@@ -70,7 +79,8 @@ class HybridCache:
 
         max_blocks = int(remaining_for_kv // bytes_per_block)
         print(
-            f"Dynamically allocated {max_blocks} blocks based on {self.gpu_memory_utilization * 100}% VRAM utilization."
+            f"Dynamically allocated {max_blocks} blocks ({remaining_for_kv / 1024**3:.1f} GiB) for KV cache. "
+            f"Total budget: {self.gpu_memory_max_gb} GiB ({allocated / 1024**3:.1f} GiB used by weights/states)."
         )
         return max_blocks
 

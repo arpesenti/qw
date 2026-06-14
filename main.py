@@ -37,7 +37,7 @@ def startup_event():
     model_dir = os.environ.get(
         "MODEL_DIR", "/home/armando/Models/unsloth/Qwen3.6-27B-NVFP4"
     )
-    gpu_util = float(os.environ.get("GPU_UTIL", "0.8"))
+    gpu_memory_gb = float(os.environ.get("GPU_MEMORY_GB", "80"))
 
     print(f"Starting QwEngine server with model: {model_dir}")
     tokenizer = QwTokenizer(model_dir=model_dir)
@@ -49,7 +49,7 @@ def startup_event():
     engine = QwEngine(
         model_dir=model_dir,
         kv_cache_dtype="nvfp4",
-        gpu_memory_utilization=gpu_util,
+        gpu_memory_max_gb=gpu_memory_gb,
         enable_mtp=True,
         skip_weight_load=skip_weights,
     )
